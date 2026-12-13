@@ -9,5 +9,5 @@ for library in enc-wrapper adios2 zarr; do
     "$script_dir/setup-$library.sh" "$@"
 done
 
-printf '\nLocal setup complete. Load the runtime environment with:\n  source %q\n' \
-    "$script_dir/profiles/$setup_profile.sh"
+printf '\nSetup complete for %s. Load the runtime environment with:\n  source %q\n' \
+    "$setup_profile" "$script_dir/profiles/$setup_profile.sh"

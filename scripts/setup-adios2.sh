@@ -31,14 +31,17 @@ cmake_options=()
 for feature in "${disabled_features[@]}"; do
     cmake_options+=("-DADIOS2_USE_$feature=OFF")
 done
+# FindMPI detects MPI built into Perlmutter's Cray C and C++ wrappers.
+if [[ $setup_profile == local ]]; then
+    cmake_options+=("-DMPI_C_COMPILER=$DML_MPICC" "-DMPI_CXX_COMPILER=$DML_MPICXX")
+fi
 
 cmake -S "$script_dir/cmake/adios2-dependencies" -B "$setup_build_dir/dependencies"
 cmake -S "$source_dir" -B "$setup_build_dir" \
     -C "$setup_build_dir/dependencies/adios2-dependencies.cmake" \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$setup_install_dir" \
     -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF -DADIOS2_BUILD_EXAMPLES=OFF \
-    -DADIOS2_USE_MPI=ON -DMPI_C_COMPILER="$DML_MPICC" \
-    -DMPI_CXX_COMPILER="$DML_MPICXX" -DMPIEXEC_EXECUTABLE="$DML_MPIEXEC" \
+    -DADIOS2_USE_MPI=ON -DMPIEXEC_EXECUTABLE="$DML_MPIEXEC" \
     "${cmake_options[@]}"
 cmake --build "$setup_build_dir" --parallel "$setup_jobs"
 cmake --install "$setup_build_dir"

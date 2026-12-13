@@ -8,21 +8,25 @@ setup_error() {
 setup_parse_args() {
     setup_profile=local
     setup_clean=false
-    setup_jobs=${DML_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '1')}
+    setup_jobs=${DML_JOBS:-}
     while (($#)); do
         case $1 in
             --profile) setup_profile=${2:?--profile requires a value}; shift 2 ;;
             --jobs) setup_jobs=${2:?--jobs requires a value}; shift 2 ;;
             --clean) setup_clean=true; shift ;;
             --help|-h)
-                printf 'Usage: %s [--profile local] [--jobs N] [--clean]\n' "$0"
+                printf 'Usage: %s [--profile local|perlmutter] [--jobs N] [--clean]\n' "$0"
                 printf 'Reuse the build by default. --clean recreates the selected build and install only.\n'
                 exit 0
                 ;;
             *) setup_error "Unknown option $1. See --help." ;;
         esac
     done
-    [[ $setup_profile == local ]] || setup_error "Only the local profile is available."
+    case "$setup_profile" in
+        local) setup_jobs=${setup_jobs:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '1')} ;;
+        perlmutter) setup_jobs=${setup_jobs:-8} ;;
+        *) setup_error "Unknown setup profile: $setup_profile. Use local or perlmutter." ;;
+    esac
     [[ $setup_jobs =~ ^[1-9][0-9]*$ ]] || setup_error "Build jobs must be a positive integer."
 }
 
@@ -37,7 +41,10 @@ setup_init() {
     local component=$1 directory
     shift
     setup_parse_args "$@"
-    source "$script_dir/profiles/$setup_profile.sh"
+    source "$script_dir/profiles/$setup_profile.sh" || setup_error "Could not load the $setup_profile profile."
+    if [[ $setup_profile == perlmutter ]]; then
+        export CC="$DML_MPICC" CXX="$DML_MPICXX"
+    fi
 
     for directory in "$DML_SETUP_ROOT" "$DML_SETUP_ROOT/$setup_profile" \
         "$DML_SOURCE_ROOT" "$DML_BUILD_ROOT" "$DML_INSTALL_ROOT" "$DML_DEPENDENCY_ROOT"; do
@@ -48,7 +55,7 @@ setup_init() {
     # Components share sources and MPI, so serialize setup writers.
     setup_require flock
     exec 9>"$DML_SETUP_ROOT/setup.lock"
-    flock -x 9
+    flock -x 9 || setup_error "Cannot lock $DML_SETUP_ROOT/setup.lock. Use a checkout on a filesystem that supports flock."
 
     if [[ -z ${TMPDIR:-} ]]; then
         export TMPDIR="$DML_SETUP_ROOT/$setup_profile/tmp"
@@ -107,6 +114,9 @@ setup_autotools_dependency() (
 
 setup_mpi() {
     if ! dml_select_mpi || ! setup_probe_mpi; then
+        if [[ $setup_profile == perlmutter ]]; then
+            setup_error "Cray MPI probe failed. Check the Perlmutter modules above. If a login node cannot run the probe, retry in a CPU allocation."
+        fi
         if [[ -n ${MPICC:-}${MPICXX:-}${MPIEXEC:-} ]]; then
             setup_error "The requested MPI toolchain needs matching MPICC, MPICXX, and MPIEXEC commands."
         fi

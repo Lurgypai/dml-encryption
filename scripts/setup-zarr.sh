@@ -7,8 +7,8 @@ setup_init zarr "$@"
 
 python=${PYTHON:-python3}
 setup_require "$python"
-"$python" -c 'import sys; sys.exit(sys.version_info < (3, 12))' || \
-    setup_error "Zarr-Python 3.4.2 requires Python 3.12 or newer. Set PYTHON to a compatible interpreter."
+"$python" -c 'import ensurepip, sys, venv; sys.exit(sys.version_info < (3, 12))' || \
+    setup_error "Zarr-Python 3.4.2 requires Python 3.12 or newer with venv and pip. Set PYTHON to a compatible interpreter."
 setup_mpi
 
 venv_python="$setup_install_dir/bin/python"
@@ -28,7 +28,11 @@ export PIP_CACHE_DIR="$DML_SETUP_ROOT/$setup_profile/pip-cache"
 # Reuse mpi4py when it matches the selected C MPI library.
 python_mpi_version='from mpi4py import MPI; print(MPI.Get_library_version())'
 if [[ $(MPI4PY_RC_INITIALIZE=0 "$venv_python" -c "$python_mpi_version" 2>/dev/null) != "$setup_mpi_version" ]]; then
-    MPI4PY_BUILD_MPICC="$DML_MPICC" MPI4PY_BUILD_MPILD="$DML_MPICC" \
+    mpi4py_compiler="$DML_MPICC"
+    if [[ $setup_profile == perlmutter ]]; then
+        mpi4py_compiler+=" -shared"
+    fi
+    MPI4PY_BUILD_MPICC="$mpi4py_compiler" MPI4PY_BUILD_MPILD="$mpi4py_compiler" \
         "$venv_python" -m pip install --ignore-installed --no-binary=mpi4py --no-cache-dir "mpi4py==$mpi4py_version"
 fi
 [[ $(MPI4PY_RC_INITIALIZE=0 "$venv_python" -c "$python_mpi_version") == "$setup_mpi_version" ]] || \
