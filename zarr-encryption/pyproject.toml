@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dml-zarr-encryption"
+version = "0.1.0"
+description = "Authenticated chunk encryption experiment for Zarr format 3"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["zarr==3.4.2"]
+
+[project.entry-points."zarr.codecs"]
+"dml.enc-wrapper" = "dml_zarr_encryption.codec:EncryptionCodec"
