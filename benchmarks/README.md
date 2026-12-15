@@ -1,4 +1,4 @@
-# Matched ew_enc benchmark pilot
+# Matched ew_enc benchmark
 
 The planner emits JSON Lines with exact dimensions, logical bytes, writer counts, and suite names. The runner reads the manifest and invokes one library and one suite at a time. Each case uses 512 × 512 `int32` chunks, with values 0 through 262143 in each chunk and whole chunk rows assigned to writers. The plaintext control uses the same logical data with encryption and compression disabled. PDC's plaintext path writes one payload file per server, while its encrypted path writes a file per chunk.
 
@@ -60,6 +60,29 @@ sacct -j "$JOB_ID" -P --format=JobID,JobName,State,ExitCode,Elapsed,AllocNodes,R
 ```
 
 Expand to plaintext and ChaCha20-Poly1305 at the same size after the AES calibration passes. Increase to nominal 256 and 512 GiB by holding the node count or per-node payload fixed one step at a time. Start with one case per allocation when testing a new scale and review per-case timing, validation, inode use, and Slurm accounting before scheduling repeats. Keep the eight-node 2 TiB matrix case held pending a dedicated PDC memory check. The earlier eight-node 512 GiB diagnostic reported CXI `fi_mr_enable -28` and Mercury `NA_NOMEM` during registration. Record those errors separately from host memory exhaustion.
+
+## Schedule the Perlmutter matrix
+
+`benchmarks/submit.py` defaults to a dry run. The default matrix has 114 ready ADIOS2 and Zarr write-only cases across all three suites. Use the existing `ew_enc` results as the PDC baseline, or add new PDC cases with `--all-libraries` or `--library pdc` and the PDC environment described above. The eight-node 2 TiB case stays held unless you pass `--include-held` after checking memory. `--aes-repeats 3` schedules three passes for AES-256-GCM and one each for plaintext and ChaCha20-Poly1305.
+
+```bash
+python3 benchmarks/submit.py --plan
+python3 benchmarks/submit.py --plan --nodes 8 --size-gib 256 --size-gib 512 --max-jobs 6
+```
+
+The dry run lists each job's requested CPU node-hours and reports the sum for the selected wave. The default walltimes are 30 minutes at nominal 128 GiB, one hour at 256 and 512 GiB, two hours at 1 TiB, and four hours at 2 TiB. The largest individual request is 256 node-hours. The full default plan requests 5,928 node-hours at those walltime limits. Use `--time-minutes` for a shorter limit once you have measurements, and check your allocation balance and QoS before submission. Requested node-hours use the walltime limit. Actual charges use elapsed time and the QoS factor. [NERSC queues and charges](https://docs.nersc.gov/jobs/policy/)
+
+Set `NERSC_ACCOUNT` or pass `--account` to select the allocation. For example, the filtered plan above has 12 cases. Submit the first six, check their results and accounting, then submit the second six. Both waves use the same filters and ordering, so `--offset 6` starts at sequence 7. Each wave requests 48 CPU node-hours with the default regular QoS.
+
+```bash
+python3 benchmarks/submit.py --submit --nodes 8 --size-gib 256 --size-gib 512 --max-jobs 6
+python3 benchmarks/submit.py --plan --nodes 8 --size-gib 256 --size-gib 512 --offset 6 --max-jobs 6
+python3 benchmarks/submit.py --submit --nodes 8 --size-gib 256 --size-gib 512 --offset 6 --max-jobs 6
+```
+
+Each job requests exclusive CPU nodes and all available node memory. The scheduler chains jobs with Slurm `afterany` dependencies so the next case starts after the previous job finishes, including after a failed case. This also serializes the runner's incremental ADIOS2 builds. To queue another wave while an earlier one is active, use `--after-job` with the last submitted job ID from the previous wave. The dependency controls when jobs can start. Slurm admission and allocation charges depend on the site's policies.
+
+Each submission wave gets its own `matrix.*` directory under the results parent, which you can override with `--output`. It contains `plan.tsv`, `submission.tsv` with accepted job IDs, per-case manifests and Slurm logs, and the runner's `results/` directory. An `sbatch` error stops further submission. Earlier accepted jobs remain queued, and the failed attempt's Slurm output is saved. Check the receipts and Slurm queue before using `--offset` to resume from the first unsubmitted case.
 
 ## Outputs and retention
 
