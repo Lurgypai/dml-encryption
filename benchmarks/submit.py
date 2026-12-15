@@ -4,6 +4,7 @@
 import argparse
 import csv
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -39,6 +40,8 @@ def parse_args():
     parser.add_argument("--include-held", action="store_true", help="Enable the held 8-node, 2048-GiB cases.")
     parser.add_argument("--aes-repeats", type=int, default=1, help="AES passes across the filtered matrix.")
     parser.add_argument("--max-jobs", type=int, help="Limit this wave to at most this many cases.")
+    parser.add_argument("--max-node-hours", type=float,
+                        help="Stop the wave before its requested CPU node-hours would exceed this limit.")
     parser.add_argument("--offset", type=int, default=0, help="Skip this many cases in the same filtered plan.")
     parser.add_argument("--after-job", type=int, help="Depend on completion of a previous Slurm job.")
     parser.add_argument("--time-minutes", type=int, help="Override the per-size walltime for all selected cases.")
@@ -54,6 +57,8 @@ def parse_args():
             parser.error(f"--{name.replace('_', '-')} must be positive.")
     if args.offset < 0:
         parser.error("--offset must be non-negative.")
+    if args.max_node_hours is not None and (not math.isfinite(args.max_node_hours) or args.max_node_hours <= 0):
+        parser.error("--max-node-hours must be positive and finite.")
     return args
 
 
@@ -86,17 +91,35 @@ def write_plan(stream, cases, offset, time_minutes):
                              requested_node_hours=f"{case['nodes'] * minutes / 60:g}"))
 
 
+def select_wave(full_plan, args):
+    selected = []
+    node_minutes = 0
+    for case in full_plan[args.offset:]:
+        minutes = case["nodes"] * (args.time_minutes or WALL_MINUTES[case["nominal_gib"]])
+        if args.max_node_hours is not None and (node_minutes + minutes) / 60 > args.max_node_hours:
+            if not selected:
+                raise ValueError(f"Case {case['case_id']} at offset {args.offset} requests {minutes / 60:g} "
+                                 f"CPU node-hours, above --max-node-hours {args.max_node_hours:g}.")
+            break
+        selected.append(case)
+        node_minutes += minutes
+        if len(selected) == args.max_jobs:
+            break
+    return selected, node_minutes / 60
+
+
 def submission_command(args, case, manifest, directory, previous_job):
     driver = ["python3", str(ROOT / "benchmarks/run.py"), "--profile", "perlmutter", "--write-only",
               "--manifest", str(manifest), "--output", str(directory / "results")]
     if args.keep_data:
         driver.append("--keep-data")
+    wrapped = " ".join(shlex.quote(arg) for arg in driver)
     command = [
         "sbatch", "--parsable", "--export=ALL", f"--chdir={ROOT}", f"--nodes={case['nodes']}",
         "--ntasks-per-node=64", "--constraint=cpu", "--exclusive", "--mem=0", "--licenses=scratch",
         f"--qos={args.qos}", f"--time={args.time_minutes or WALL_MINUTES[case['nominal_gib']]}",
         f"--job-name={case['case_id']}", f"--output={manifest.parent}/slurm-%j.out",
-        f"--error={manifest.parent}/slurm-%j.err", f"--wrap=exec {shlex.join(driver)}",
+        f"--error={manifest.parent}/slurm-%j.err", f"--wrap=exec {wrapped}",
     ]
     if args.account:
         command.append(f"--account={args.account}")
@@ -147,20 +170,19 @@ def submit_cases(args, cases):
 def main():
     args = parse_args()
     full_plan = matrix_cases(args)
-    selected = full_plan[args.offset:]
-    if args.max_jobs is not None:
-        selected = selected[:args.max_jobs]
-    node_hours = sum(case["nodes"] * (args.time_minutes or WALL_MINUTES[case["nominal_gib"]])
-                     for case in selected) / 60
-    print(f"{len(selected)} of {len(full_plan)} ready cases, {node_hours:g} requested CPU node-hours "
-          f"before QoS factors", file=sys.stderr, flush=True)
     try:
+        selected, node_hours = select_wave(full_plan, args)
+        print(f"{len(selected)} of {len(full_plan)} ready cases, {node_hours:g} requested CPU node-hours "
+              f"before QoS factors", file=sys.stderr, flush=True)
         if args.submit:
             if not selected:
                 raise ValueError("No ready cases selected. Check the filters, held case, and offset.")
             submit_cases(args, selected)
         else:
             write_plan(sys.stdout, selected, args.offset, args.time_minutes)
+        next_offset = args.offset + len(selected)
+        if next_offset < len(full_plan):
+            print(f"Next wave: use --offset {next_offset} with the same filters and repeats.", file=sys.stderr)
     except (OSError, ValueError, RuntimeError) as error:
         sys.exit(f"Matrix submission error: {error}")
 

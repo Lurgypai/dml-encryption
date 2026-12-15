@@ -70,9 +70,20 @@ python3 benchmarks/submit.py --plan
 python3 benchmarks/submit.py --plan --nodes 8 --size-gib 256 --size-gib 512 --max-jobs 6
 ```
 
-The dry run lists each job's requested CPU node-hours and reports the sum for the selected wave. The default walltimes are 30 minutes at nominal 128 GiB, one hour at 256 and 512 GiB, two hours at 1 TiB, and four hours at 2 TiB. The largest individual request is 256 node-hours. The full default plan requests 5,928 node-hours at those walltime limits. Use `--time-minutes` for a shorter limit once you have measurements, and check your allocation balance and QoS before submission. Requested node-hours use the walltime limit. Actual charges use elapsed time and the QoS factor. [NERSC queues and charges](https://docs.nersc.gov/jobs/policy/)
+The dry run lists each job's requested CPU node-hours and reports the sum for the selected wave. The default walltimes are 30 minutes at nominal 128 GiB, one hour at 256 and 512 GiB, two hours at 1 TiB, and four hours at 2 TiB. The largest individual request is 256 node-hours. The full default plan's 5,928 node-hours sum the walltime limits for all 114 cases. Actual charges use elapsed time and the QoS factor. Use `--time-minutes` for a shorter limit once you have measurements. The planner, launcher, and submitter support Python 3.6 and later. Zarr runs through its separately installed Python environment. [NERSC queues and charges](https://docs.nersc.gov/jobs/policy/)
 
-Set `NERSC_ACCOUNT` or pass `--account` to select the allocation. For example, the filtered plan above has 12 cases. Submit the first six, check their results and accounting, then submit the second six. Both waves use the same filters and ordering, so `--offset 6` starts at sequence 7. Each wave requests 48 CPU node-hours with the default regular QoS.
+With 366 CPU node-hours available, start with the nominal 128 GiB AES-256-GCM cases for ADIOS2 and Zarr at all four node counts. The eight jobs request 120 node-hours at the default regular QoS. Compare against the existing PDC measurements at the same sizes and node counts. After reviewing the wave and checking the remaining balance, add the plaintext and ChaCha20-Poly1305 controls at eight and 64 nodes. Those eight jobs request 144 more node-hours. Preview each wave, then replace `--plan` with `--submit` to queue it. To rerun PDC as well, set the PDC paths above and preview with `--all-libraries`. The full AES wave with PDC requests 180 node-hours.
+
+```bash
+python3 benchmarks/submit.py --plan --size-gib 128 \
+  --suite aes-256-gcm --max-node-hours 120
+python3 benchmarks/submit.py --plan --size-gib 128 --nodes 8 --nodes 64 \
+  --suite plaintext --suite chacha20-poly1305 --max-node-hours 144
+```
+
+`--max-node-hours` counts requested walltime before QoS factors. Within the selected filters it takes jobs in plan order and stops before the next job would exceed the limit. Use the printed `--offset` with the same filters and repeat count for the next wave. A job at the starting offset that exceeds the cap produces an error before submission.
+
+Set `NERSC_ACCOUNT` or pass `--account` to select the allocation. The eight-node 256 and 512 GiB plan has 12 cases. Submit the first six, check their results and accounting, then submit the second six. Both waves use the same filters and ordering, so `--offset 6` starts at sequence 7. Each wave requests 48 CPU node-hours with the default regular QoS.
 
 ```bash
 python3 benchmarks/submit.py --submit --nodes 8 --size-gib 256 --size-gib 512 --max-jobs 6

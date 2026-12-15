@@ -373,7 +373,9 @@ def main():
             check_zarr(by_library["zarr"], env, batch)
         adios2 = build_adios2(args.profile, env, args.jobs, batch) if by_library["adios2"] else None
         checkout = {
-            "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+            "revision": subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=ROOT, universal_newlines=True,
+            ).strip(),
             "working_tree_dirty": bool(subprocess.check_output(
                 ["git", "--no-optional-locks", "status", "--porcelain"], cwd=ROOT,
             )),
