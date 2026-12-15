@@ -101,6 +101,36 @@ Results default to `$PSCRATCH/dml-encryption-benchmarks` on Perlmutter and `.set
 
 A failure stops the batch and identifies the logs to inspect. Driver failures before cleanup retain available dataset files. PDC failures before the helper's cleanup retain its available dataset files. An interrupted or failed deletion can leave a partial dataset. If the PDC helper completes and launcher-side timing collection fails, the native helper may already have removed the dataset. Include retained failed data in quota checks before retrying.
 
+## Summarize and plot the comparison
+
+Pass each completed ADIOS2 and Zarr wave directory and the PDC summaries to the same analysis command. The example uses the repeat results and optional job audit in the sibling `../test` workspace. On Perlmutter, use the wave path printed as `Submission records`. You can also use an extracted copy of the wave or a results or batch directory. Repeat `--dml` and `--pdc-summary` for additional inputs. Omit `--dml` to prepare a PDC baseline while collecting the other measurements.
+
+```bash
+python3 benchmarks/summarize.py --dml /path/to/matrix.WAVE \
+  --pdc-summary ../test/repeat-summary.tsv --pdc-review ../test/repeat-review.txt \
+  --output-dir comparison
+python3 benchmarks/plot_comparison.py comparison/comparison.tsv \
+  --output-dir comparison/figures
+```
+
+The summary writes `comparison.tsv` with the throughput, trial count, and provenance for each timing series, `coverage.tsv` with the measured and missing cases, and `cases.tsv` with the job and validation inventory. The standalone PDC helper can generate further input TSVs from the original Perlmutter PDC results. [PDC summary guide](../../test/pdc_helper_scripts/ew-enc-benchmarks/README.md)
+
+The plotter requires Matplotlib and writes SVG figures for the Perlmutter series. Strong-scaling panels hold the exact total payload fixed. Weak scaling follows the 31.9921875 GiB-per-node diagonal and shows throughput per node alongside seconds at median throughput. Whiskers show the observed range when multiple trials and range data exist. Missing measurements leave gaps. The default `write_step` figure shows PDC client write time and the entire MPI write step for ADIOS2 and Zarr, including their output checks. Use `--metric native_complete` for return from the ADIOS2 or Zarr close path, `--metric api_return` for call-return throughput, and `--metric write_to_shutdown` for the PDC server-shutdown endpoint.
+
+To analyze a Perlmutter wave on another machine, archive its small manifests, receipts, and timings from the Perlmutter login node. Copy the resulting archive and extract it into a directory for that wave before running the summary with `--dml`. The depth limit reaches the per-case records inside the runner's result directories.
+
+```bash
+wave="$PSCRATCH/dml-encryption-benchmarks/matrix.REPLACE_ME"
+archive="$PSCRATCH/dml-results-$(basename "$wave").tar.gz"
+(
+  set -o pipefail
+  cd "$wave" && find . -maxdepth 4 -type f \( -name plan.tsv -o -name submission.tsv \
+    -o -name case.jsonl -o -name case.json -o -name provenance.json \
+    -o -name status.txt -o -name timings.tsv -o -name cleanup-seconds.txt \) -print0 |
+    tar --null -T - -czf "$archive"
+)
+```
+
 ## Timing fields
 
 ADIOS2 and Zarr measure elapsed time within each writer and report the maximum across ranks. The clock starts after each writer prepares its payload and the MPI ranks synchronize. The launcher separately reports elapsed time for the entire MPI steps.
