@@ -1,0 +1,41 @@
+diff --git a/src/tests/misc/ew_enc.c b/src/tests/misc/ew_enc.c
+--- a/src/tests/misc/ew_enc.c
++++ b/src/tests/misc/ew_enc.c
+@@ -285,4 +285,13 @@
+     uint64_t rank_offset_y = (uint64_t)my_chunk_rows * (uint64_t)rank * CHUNK_DIM;
+
++#ifdef ENABLE_MPI
++    double api_start = 0.0, api_elapsed = 0.0;
++    if (access_type == PDC_WRITE) {
++        if (MPI_Barrier(MPI_COMM_WORLD) != MPI_SUCCESS)
++            fatal_api(rank, "MPI_Barrier");
++        api_start = MPI_Wtime();
++    }
++#endif
++
+     /* Close each batch to release its bulk handles before starting more transfers. */
+     for (size_t first = 0; first < transfer_count;) {
+@@ -312,4 +321,8 @@
+                 fatal_api(rank, "PDCregion_transfer_start");
+         }
++#ifdef ENABLE_MPI
++        if (access_type == PDC_WRITE && batch_size == remaining)
++            api_elapsed = MPI_Wtime() - api_start;
++#endif
+
+         for (size_t t = 0; t < batch_size; ++t) {
+@@ -336,4 +349,14 @@
+     }
+
++#ifdef ENABLE_MPI
++    if (access_type == PDC_WRITE) {
++        double api_max = 0.0;
++        if (MPI_Reduce(&api_elapsed, &api_max, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD) != MPI_SUCCESS)
++            fatal_api(rank, "MPI_Reduce");
++        if (rank == 0)
++            printf("api_return\t%.9f\n", api_max);
++    }
++#endif
++
+     if (PDCregion_close(local_region) < 0)
+         fatal_api(rank, "PDCregion_close(local)");
